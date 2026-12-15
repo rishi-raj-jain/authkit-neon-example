@@ -27,6 +27,8 @@ export async function deleteNote(formData: FormData) {
   revalidatePath('/');
 }
 
+// Return to this app's origin (for example http://localhost:3000) after sign-out.
+// Add the origin as a sign-out redirect in the WorkOS dashboard.
 export async function signOutAction() {
-  await signOut();
+  await signOut({ returnTo: new URL(process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI!).origin });
 }

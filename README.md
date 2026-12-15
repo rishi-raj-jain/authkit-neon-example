@@ -13,19 +13,27 @@ Neon reads the Postgres role from the claim set as the Data API's **JWT role cla
 > [!NOTE]
 > A WorkOS environment has one JWT template, and it applies to every access token the environment issues. If your environment already has a template, add `pg_role` to it instead of replacing it.
 
+## Prerequisites
+
+- Node.js 20.9 or later
+- The [Neon CLI](https://neon.com/docs/cli/install) and `psql`, which `neon psql` runs
+- A [WorkOS](https://workos.com) account with AuthKit
+
 ## Set up
 
 ### 1. WorkOS
 
 1. In the [WorkOS dashboard](https://dashboard.workos.com), copy your **Client ID** and **API key**.
-2. Under **Redirects**, add `http://localhost:3000/callback` as a redirect URI and set a sign-out redirect.
-3. Under **Authentication > JWT Template**, add the `pg_role` claim from [`workos/jwt-template.json`](workos/jwt-template.json):
+2. Under **Redirects**, add `http://localhost:3000/callback` as a redirect URI and `http://localhost:3000` as a sign-out redirect.
+3. Under **Authentication** > **Features** > **JWT Template**, add the `pg_role` claim from [`workos/jwt-template.json`](workos/jwt-template.json):
 
    ```json
    {
      "pg_role": "authenticated"
    }
    ```
+
+4. Under **Authorization** > **Roles**, check that the environment has an `admin` role. WorkOS seeds every environment with `member`, but `admin` isn't guaranteed. `scripts/seed-workos.mjs` creates it when it's missing.
 
 ### 2. Neon
 
@@ -80,7 +88,15 @@ OR (SELECT auth.session()->'roles') ? 'admin'
 
 ## Test without the browser
 
-`scripts/seed-workos.mjs` creates two organizations and three password users. `scripts/validate.mjs` signs them in with the WorkOS API, prints the token claims, and checks each row-level security policy through the Data API. Set `SEED_USER_PASSWORD` in `.env.local` first.
+`scripts/seed-workos.mjs` creates the `admin` role if it's missing, two organizations, and three password users. `scripts/validate.mjs` signs them in with the WorkOS API, prints the token claims, and checks each row-level security policy through the Data API.
+
+WorkOS rejects passwords shorter than 10 characters or too easy to guess, so generate one with `openssl rand -base64 18` and add it to `.env.local`:
+
+```bash
+SEED_USER_PASSWORD=<generated password>
+```
+
+Then seed the users and run the checks:
 
 ```bash
 node --env-file=.env.local scripts/seed-workos.mjs
@@ -88,6 +104,24 @@ node --env-file=.env.local scripts/validate.mjs check
 ```
 
 Each run writes `validation/<label>.json`. The run never writes or prints tokens.
+
+## Deploy to Vercel
+
+1. Add `https://<your-domain>/callback` as a redirect URI and `https://<your-domain>` as a sign-out redirect in WorkOS.
+2. Set `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_COOKIE_PASSWORD`, `NEON_DATA_API_URL`, and `NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://<your-domain>/callback` for the Production environment of your Vercel project.
+3. Deploy with `vercel deploy --prod`.
+
+Next.js reads `NEXT_PUBLIC_WORKOS_REDIRECT_URI` at build time, so redeploy after you change it.
+
+## Troubleshooting
+
+- A 500 with `You must provide a redirect URI in the AuthKit middleware or in the environment variables` means `.env.local` (or your Vercel project) is missing the WorkOS variables.
+- A redirect to an AuthKit `redirect-uri-invalid` page means the redirect URI isn't in the WorkOS **Redirects** list.
+- A `403` with `42501` `permission denied for table notes` means the access token has no `pg_role` claim, so the request ran as `anonymous`. Add the JWT template, then sign out and back in.
+- A `400` with `22023` `role "member" does not exist` means the Data API still reads the role from `$.role`. Run the `neon data-api update` command above.
+- `next build` failing with `` `headers` was called outside a request scope `` means `withAuth()` runs at the top level of a module. Call it inside a Server Component, Server Action, or Route Handler, as `app/page.tsx` and `app/actions.ts` do.
+- A user with no organization sees the "Join an organization" message, because the token has no `org_id` claim.
+- The seed script failing with `password_too_short` means `SEED_USER_PASSWORD` doesn't meet the WorkOS password policy.
 
 ## Files
 

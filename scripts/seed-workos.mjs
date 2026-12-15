@@ -10,6 +10,20 @@ const workos = new WorkOS(process.env.WORKOS_API_KEY);
 const password = process.env.SEED_USER_PASSWORD;
 if (!password) throw new Error('Set SEED_USER_PASSWORD in .env.local');
 
+// WorkOS seeds every environment with a member role. The admin role isn't
+// guaranteed, so create it when it's missing. The delete policy checks for it.
+async function ensureRole(slug, name) {
+  try {
+    await workos.authorization.getEnvironmentRole(slug);
+  } catch (error) {
+    if (error?.status !== 404) throw error;
+    await workos.authorization.createEnvironmentRole({ slug, name });
+    console.log(`Created the ${slug} role`);
+  }
+}
+
+await ensureRole('admin', 'Admin');
+
 export const SEED = [
   { org: 'Northwind (AuthKit + Neon example)', email: 'ada.admin@northwind.example', role: 'admin' },
   { org: 'Northwind (AuthKit + Neon example)', email: 'max.member@northwind.example', role: 'member' },
