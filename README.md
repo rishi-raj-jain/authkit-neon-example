@@ -16,7 +16,7 @@ Neon reads the Postgres role from the claim set as the Data API's **JWT role cla
 ## Prerequisites
 
 - Node.js 20.9 or later
-- The [Neon CLI](https://neon.com/docs/cli/install) and `psql`, which `neon psql` runs
+- The [Neon CLI](https://neon.com/docs/cli/install) 9.19.3 or later, and `psql`, which `neon psql` runs
 - A [WorkOS](https://workos.com) account with AuthKit
 
 ## Set up
@@ -86,6 +86,10 @@ OR (SELECT auth.session()->'roles') ? 'admin'
 
 `roles` lists every organization role, so the check also works when a user has more than one role. In the app, `withAuth().roles` holds the same values.
 
+## Grants and exposed tables
+
+`--add-default-grants` gives the `authenticated` role access to every table the project owner creates in `public`, and grants give access to every row until RLS is on. Enable RLS on every table the Data API exposes. The Data API exposes only the `public` schema by default. If you use [WorkOS Sync Engine](https://workos.com/docs/events/data-syncing/database/neon), keep its `workos` schema out of the exposed schemas.
+
 ## Test without the browser
 
 `scripts/seed-workos.mjs` creates the `admin` role if it's missing, two organizations, and three password users. `scripts/validate.mjs` signs them in with the WorkOS API, prints the token claims, and checks each row-level security policy through the Data API.
@@ -117,7 +121,8 @@ Next.js reads `NEXT_PUBLIC_WORKOS_REDIRECT_URI` at build time, so redeploy after
 
 - A 500 with `You must provide a redirect URI in the AuthKit middleware or in the environment variables` means `.env.local` (or your Vercel project) is missing the WorkOS variables.
 - A redirect to an AuthKit `redirect-uri-invalid` page means the redirect URI isn't in the WorkOS **Redirects** list.
-- A `403` with `42501` `permission denied for table notes` means the access token has no `pg_role` claim, so the request ran as `anonymous`. Add the JWT template, then sign out and back in.
+- A `403` with `42501` `permission denied for table notes` means one of two things. The access token has no `pg_role` claim, so the request ran as `anonymous`: add the JWT template, then sign out and back in. Or `authenticated` has no grants on the table: run the `GRANT` statements at the end of `sql/schema.sql`.
+- A `404` with `PGRST205` `Could not find the table ... in the schema cache` right after you create a table means the Data API hasn't loaded it yet. Run `neon data-api refresh-schema --project-id <project-id>`.
 - A `400` with `22023` `role "member" does not exist` means the Data API still reads the role from `$.role`. Run the `neon data-api update` command above.
 - `next build` failing with `` `headers` was called outside a request scope `` means `withAuth()` runs at the top level of a module. Call it inside a Server Component, Server Action, or Route Handler, as `app/page.tsx` and `app/actions.ts` do.
 - A user with no organization sees the "Join an organization" message, because the token has no `org_id` claim.

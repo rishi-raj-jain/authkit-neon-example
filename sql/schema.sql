@@ -39,6 +39,8 @@ CREATE POLICY "authors and organization admins delete notes" ON public.notes
     )
   );
 
--- Needed only if you didn't enable the default grants when you set up the Data API.
+-- Without these grants, every request returns 42501 when the Data API was
+-- enabled without --add-default-grants or another role created the table.
+-- With default grants in place, they change nothing.
 GRANT SELECT, INSERT, DELETE ON public.notes TO authenticated;
 GRANT USAGE ON SEQUENCE public.notes_id_seq TO authenticated;
